@@ -1,0 +1,127 @@
+name: Build iOS App
+
+# Runs on GitHub's hosted macOS runner (which includes Xcode), so you don't
+# need a Mac locally. Produces an UNSIGNED .ipa as a downloadable artifact —
+# you still need to sign it afterwards (see notes at the bottom of this file).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'client/**'
+      - '.github/workflows/ios-build.yml'
+  workflow_dispatch: {} # lets you trigger a build manually from the Actions tab
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    name: Build unsigned IPA
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: client
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install web app dependencies
+        run: npm ci
+
+      # client/.env is gitignored (it holds Firebase keys etc.) — recreate it
+      # here from GitHub Actions secrets. Add these under:
+      #   Repo → Settings → Secrets and variables → Actions → New repository secret
+      - name: Write client/.env from secrets
+        run: |
+          cat > .env <<EOF
+          VITE_API_URL=${{ secrets.VITE_API_URL }}
+          VITE_FIREBASE_API_KEY=${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN=${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID=${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET=${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID=${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID=${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_BUNNY_LIBRARY_ID=${{ secrets.VITE_BUNNY_LIBRARY_ID }}
+          VITE_ANTI_INSPECT=true
+          EOF
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Sync Capacitor iOS platform
+        run: npx cap sync ios
+
+      - name: Show selected Xcode version
+        run: xcodebuild -version
+
+      # No signing identity / provisioning profile is available in CI, so we
+      # build with code signing turned off entirely. This produces a valid,
+      # installable .app binary that is simply unsigned — you (or a tool like
+      # Xcode, fastlane, AltStore, Sideloadly, or "iOS App Signer") sign it
+      # afterwards with your own Apple ID / Developer certificate.
+      - name: Build unsigned .app
+        working-directory: client/ios/App
+        run: |
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package unsigned .ipa
+        working-directory: client/ios/App
+        run: |
+          set -e
+          APP_PATH="build/Build/Products/Release-iphoneos/App.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error::App.app not found at $APP_PATH"
+            exit 1
+          fi
+          mkdir -p ipa-payload/Payload
+          cp -r "$APP_PATH" ipa-payload/Payload/App.app
+          (cd ipa-payload && zip -r -q ../LushaiTutorial-unsigned.ipa Payload)
+
+      - name: Upload .ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LushaiTutorial-unsigned-ipa
+          path: client/ios/App/LushaiTutorial-unsigned.ipa
+          retention-days: 14
+
+# ── Required GitHub repository secrets ───────────────────────────────────────
+#   VITE_API_URL                   e.g. https://your-api.example.com/api
+#   VITE_FIREBASE_API_KEY
+#   VITE_FIREBASE_AUTH_DOMAIN
+#   VITE_FIREBASE_PROJECT_ID
+#   VITE_FIREBASE_STORAGE_BUCKET
+#   VITE_FIREBASE_MESSAGING_SENDER_ID
+#   VITE_FIREBASE_APP_ID
+#   VITE_BUNNY_LIBRARY_ID          (optional)
+# Copy the values from your local client/.env.
+#
+# ── Signing the downloaded .ipa later ────────────────────────────────────────
+# This workflow intentionally builds WITHOUT a signing identity, because CI
+# has no access to your Apple Developer certificate/provisioning profile.
+# The .ipa in the artifact is a real, complete build — it just isn't signed
+# yet. To install it on a device you need to sign it with one of:
+#   • Xcode, once you have a Mac: open client/ios/App/App.xcodeproj, set your
+#     Team in Signing & Capabilities, then Product → Archive → Distribute.
+#   • A resigning tool while you don't have a Mac, e.g. Sideloadly or
+#     AltStore (both can sign + install an unsigned .ipa using a free Apple
+#     ID), or `fastlane sigh` / `fastlane resign` if you have a paid Apple
+#     Developer account and want to script it.

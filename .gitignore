@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Build output
+client/dist/
+client/ios/App/App/public/
+client/ios/App/App/capacitor.config.json
+client/ios/App/App/config.xml
+client/ios/App/capacitor-cordova-ios-plugins/
+client/ios/App/App/build/
+client/ios/App/App/output/
+client/ios/App/App/Pods/
+client/ios/DerivedData/
+client/ios/App/build/
+*.ipa
+*.xcarchive
+
+# Xcode user-specific state (machine-local, not portable)
+client/ios/App/**/xcuserdata/
+
+# Secrets — never commit these. CI reads the equivalent values from
+# GitHub Actions secrets instead (see .github/workflows/ios-build.yml).
+client/.env
+client/.env.*
+!client/.env.example
+server/.env
+server/.env.*
+!server/.env.example
+server/serviceAccountKey.json
+
+# OS / editor
+.DS_Store
+*.log
+.vscode/*
+!.vscode/extensions.json
+.idea
