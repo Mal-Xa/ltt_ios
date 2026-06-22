@@ -18,16 +18,6 @@ client/ios/App/build/
 # Xcode user-specific state (machine-local, not portable)
 client/ios/App/**/xcuserdata/
 
-# Secrets — never commit these. CI reads the equivalent values from
-# GitHub Actions secrets instead (see .github/workflows/ios-build.yml).
-client/.env
-client/.env.*
-!client/.env.example
-server/.env
-server/.env.*
-!server/.env.example
-server/serviceAccountKey.json
-
 # OS / editor
 .DS_Store
 *.log
